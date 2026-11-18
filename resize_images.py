@@ -1,6 +1,7 @@
 """Pre-resize a class-per-folder image dataset once, so training does not decode 1080px files every epoch.
 
-Every image is converted to RGB, resized to SIZE x SIZE and saved as PNG. Class folders and file names are kept
+Every image is flattened onto a black background using its alpha channel, resized to SIZE x SIZE and saved
+as RGB PNG. Class folders and file names are kept
 (training.py groups duplicate photos by file name). Output goes next to the input: <data>_<size>/.
 
 Example:
@@ -53,7 +54,10 @@ def resize_dataset(root, sizes):
         with Image.open(path) as img:
             stats["modes"][img.mode] += 1
             stats["sizes"][img.size] += 1
-            rgb = img.convert("RGB")  # drops the alpha channel of RGBA images (same as training.py)
+            # Flatten onto black using alpha (D-015): transparent pixels become black and faint edge pixels fade
+            # out, instead of showing the stray colours stored under low alpha. RGB inputs get alpha 255 first.
+            rgba = img.convert("RGBA")
+            rgb = Image.alpha_composite(Image.new("RGBA", rgba.size, (0, 0, 0, 255)), rgba).convert("RGB")
         stats["in_bytes"] += os.path.getsize(path)
         stats["n"] += 1
 
