@@ -27,6 +27,7 @@ import re
 import shutil
 import time
 from collections import Counter, defaultdict
+from datetime import datetime
 
 import numpy as np
 import torch
@@ -101,9 +102,13 @@ def file_md5(path):
     return h.hexdigest()
 
 
-def group_images(root, records):
+def group_images(root, records, group_gap=0):
     """Group copies of the same photo (same stem after removing augmentation
-    suffixes, or identical bytes) so they never land in different splits."""
+    suffixes, or identical bytes) so they never land in different splits.
+
+    With group_gap > 0, photos taken at most that many seconds apart (from the
+    YYYYMMDD_HHMMSS in the file name, in time order, across classes) are grouped
+    too, because shots a second or two apart often show the same leaf."""
     parent = list(range(len(records)))
 
     def find(x):
@@ -121,6 +126,21 @@ def group_images(root, records):
     for idx in by_key.values():
         for j in idx[1:]:
             parent[find(j)] = find(idx[0])
+
+    if group_gap > 0:
+        stamps = {}  # image index -> time in seconds
+        for i, (rel, _) in enumerate(records):
+            m = re.search(r"(\d{8})_(\d{6})", rel.rsplit("/", 1)[1])
+            try:
+                stamps[i] = datetime.strptime("".join(m.groups()), "%Y%m%d%H%M%S").timestamp()
+            except (AttributeError, ValueError):  # no timestamp in the name, or not a valid date
+                continue
+        if not stamps:
+            raise SystemExit("--group-gap needs file names with a YYYYMMDD_HHMMSS timestamp; found none.")
+        by_time = sorted(stamps, key=stamps.get)
+        for a, b in zip(by_time, by_time[1:]):  # link neighbours in time order
+            if stamps[b] - stamps[a] <= group_gap:
+                parent[find(a)] = find(b)
 
     roots = {}
     return [roots.setdefault(find(i), len(roots)) for i in range(len(records))]
@@ -150,13 +170,13 @@ def stratified_group_split(records, groups, ratios, seed):
     return [assignment[g] for g in groups]
 
 
-def build_split(root, ratios, seed):
+def build_split(root, ratios, seed, group_gap=0):
     class_dirs = find_class_dirs(root)
     if len(class_dirs) < 2:
         raise SystemExit(f"Need at least 2 class folders with images under {root}, found {list(class_dirs)}.")
     classes = list(class_dirs)
     records = scan_images(root, class_dirs)
-    groups = group_images(root, records)
+    groups = group_images(root, records, group_gap)
     splits = stratified_group_split(records, groups, np.array(ratios) / sum(ratios), seed)
 
     labels_per_group = defaultdict(set)
@@ -166,7 +186,7 @@ def build_split(root, ratios, seed):
     items = [{"path": rel, "label": label, "group": g, "split": s}
              for (rel, label), g, s in zip(records, groups, splits)]
     return {"root": root, "classes": classes, "class_folders": class_dirs, "seed": seed,
-            "ratios": list(ratios), "num_groups": len(set(groups)),
+            "ratios": list(ratios), "group_gap": group_gap, "num_groups": len(set(groups)),
             "label_conflict_groups": [[it["path"] for it in items if it["group"] == g] for g in conflicts],
             "items": items}
 
@@ -369,6 +389,9 @@ def main():
     ap.add_argument("--overwrite", action="store_true", help="Replace an existing output folder.")
     ap.add_argument("--ratios", type=float, nargs=3, default=[0.70, 0.15, 0.15], metavar=("TRAIN", "VAL", "TEST"))
     ap.add_argument("--split-seed", type=int, default=0, help="Seed of the train/val/test split.")
+    ap.add_argument("--group-gap", type=float, default=0,
+                    help="Also keep photos taken this many seconds apart or less in one split, using the "
+                         "YYYYMMDD_HHMMSS in the file names (0 = off).")
     ap.add_argument("--seed", type=int, default=0, help="Seed of the training run.")
     ap.add_argument("--img-size", type=int, default=224)
     ap.add_argument("--batch-size", type=int, default=32)
@@ -399,7 +422,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     # 1) Split.
-    split = build_split(root, args.ratios, args.split_seed)
+    split = build_split(root, args.ratios, args.split_seed, args.group_gap)
     classes = split["classes"]
     write_json(os.path.join(args.out, "split.json"), split)
     print(f"Classes ({len(classes)}): " + ", ".join(f"{c} <- '{d}'" for c, d in split["class_folders"].items()))
