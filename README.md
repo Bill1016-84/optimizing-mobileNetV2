@@ -68,7 +68,7 @@ Output in `model/<data folder>_<img size>_s<seed>/`, e.g. `model/rose_224_s0/`:
 |---|---|
 | `best.pt` | `state_dict`, `classes`, `img_size`, training args |
 | `split.json` | Classes and the train/val/test assignment of every image |
-| `history.json` | Per-epoch loss and validation metrics |
+| `history.json` | Per-epoch loss and validation metrics, device, total time, peak memory |
 | `test.json` | Test accuracy, Macro-F1, per-class precision/recall/F1, confusion matrix |
 
 An existing output folder is never overwritten unless you pass `--overwrite`. Run
@@ -95,6 +95,16 @@ so the test images differ from the 4-class run.
 - Stage 2: unfreeze `features[14:]`, backbone lr 1e-5, head lr 1e-4, cosine schedule, up to 20 epochs,
   early stopping after 5 epochs without improvement
 - BatchNorm running stats frozen by default (`--no-freeze-bn` to update them)
+
+## Optional settings
+
+- `--group-gap N`: keep photos taken N seconds apart or less in one split.
+- `--class-weights`: weight the loss by inverse class frequency.
+- `--tune-bias`: after training, shift the class scores to maximize validation Macro-F1 (for two classes this
+  moves the decision threshold); the shift is stored in the model and survives ONNX export.
+- `--unfreeze-from 0 --lr-ft-backbone 1e-4`: fine-tune the whole network.
+
+`OPTIMIZATION_LOG.md` lists what each of these changed, measured over 5 splits.
 
 ## Notes
 
