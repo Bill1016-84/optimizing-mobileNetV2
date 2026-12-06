@@ -79,6 +79,33 @@ def describe(name, path, metrics):
           f"macro-F1 {metrics['macro_f1']:.4f}  recall: {recalls}")
 
 
+def quantize(fp32, int8, split, size, n_calib=100, seed=0, method="minmax"):
+    """Convert an fp32 ONNX model to INT8 with post-training static quantization.
+
+    Args:
+        fp32: input .onnx file path.
+        int8: output .onnx file path.
+        split: split.json contents (root, classes, items).
+        size: input side length in pixels.
+        n_calib: number of training images to calibrate on.
+        seed: seed for choosing the calibration images.
+        method: key of METHODS.
+
+    Returns:
+        The list of calibration items used.
+    """
+    # Calibrate on training images only (never val or test), chosen at random so both classes appear.
+    train = [it for it in split["items"] if it["split"] == "train"]
+    calib = random.Random(seed).sample(train, min(n_calib, len(train)))
+    pre = int8 + ".pre.onnx"
+    quant_pre_process(fp32, pre)  # ONNX Runtime's recommended cleanup: folds constants so biases are initializers
+    quantize_static(pre, int8, ImageReader(split["root"], calib, size), quant_format=QuantFormat.QDQ,
+                    per_channel=True, weight_type=QuantType.QInt8, activation_type=QuantType.QUInt8,
+                    calibrate_method=METHODS[method])
+    os.remove(pre)  # temporary file
+    return calib
+
+
 def main():
     """Quantize the model folder's model.onnx to INT8 and compare it with the original."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -98,15 +125,7 @@ def main():
     root, classes = split["root"], split["classes"]
     size = ort.InferenceSession(fp32, providers=["CPUExecutionProvider"]).get_inputs()[0].shape[2]
 
-    # Calibrate on training images only (never val or test), chosen at random so both classes appear.
-    train = [it for it in split["items"] if it["split"] == "train"]
-    calib = random.Random(args.seed).sample(train, min(args.calib, len(train)))
-    pre = os.path.join(args.model, "model_pre.onnx")
-    quant_pre_process(fp32, pre)  # ONNX Runtime's recommended cleanup: folds constants so biases are initializers
-    quantize_static(pre, int8, ImageReader(root, calib, size), quant_format=QuantFormat.QDQ,
-                    per_channel=True, weight_type=QuantType.QInt8, activation_type=QuantType.QUInt8,
-                    calibrate_method=METHODS[args.method])
-    os.remove(pre)  # temporary file
+    calib = quantize(fp32, int8, split, size, args.calib, args.seed, args.method)
 
     test = [it for it in split["items"] if it["split"] == "test"]
     fp32_metrics, fp32_preds = evaluate(fp32, test, root, size, classes)
