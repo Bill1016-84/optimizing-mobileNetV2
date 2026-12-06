@@ -331,7 +331,7 @@ def run_stage(stage, model, loaders, device, args, state, classes):
                   {"params": model.classifier.parameters(), "lr": args.lr_ft_head}]
     optimizer = torch.optim.AdamW(groups, weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
-    criterion = nn.CrossEntropyLoss(label_smoothing=args.label_smoothing)
+    criterion = nn.CrossEntropyLoss(weight=state["class_weights"], label_smoothing=args.label_smoothing)
 
     stale = 0
     for epoch in range(1, epochs + 1):
@@ -402,6 +402,8 @@ def main():
     ap.add_argument("--lr-ft-head", type=float, default=1e-4)
     ap.add_argument("--weight-decay", type=float, default=1e-4)
     ap.add_argument("--label-smoothing", type=float, default=0.0)
+    ap.add_argument("--class-weights", action="store_true",
+                    help="Weight the loss by inverse class frequency, so rare classes count as much as common ones.")
     ap.add_argument("--unfreeze-from", type=int, default=14,
                     help="Index into model.features (0-18) from which blocks are unfrozen in stage 2.")
     ap.add_argument("--no-freeze-bn", dest="freeze_bn", action="store_false",
@@ -438,7 +440,12 @@ def main():
     device = get_device(args.device)
     loaders = {s: make_loader(split, s, args.img_size, args.batch_size, args.workers) for s in SPLITS}
     model = build_model(len(classes)).to(device)
-    state = {"best_f1": -1.0, "best": None, "history": []}
+    state = {"best_f1": -1.0, "best": None, "history": [], "class_weights": None}
+    if args.class_weights:
+        counts = Counter(it["label"] for it in split["items"] if it["split"] == "train")
+        weights = [sum(counts.values()) / (len(classes) * counts[i]) for i in range(len(classes))]
+        state["class_weights"] = torch.tensor(weights, dtype=torch.float32, device=device)
+        print("Class weights: " + "  ".join(f"{c}={w:.2f}" for c, w in zip(classes, weights)))
     print(f"Device: {device}  output: {args.out}")
     run_stage(1, model, loaders, device, args, state, classes)
     run_stage(2, model, loaders, device, args, state, classes)
