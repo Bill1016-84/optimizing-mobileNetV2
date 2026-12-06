@@ -11,7 +11,7 @@ other classes, point --data at a folder that holds only those class folders.
 Outputs go to model/<data folder>_<img size>_s<seed>/ (or --out):
     best.pt        state_dict + classes + img_size + training args
     split.json     classes and the path/label/split of every image
-    history.json   per-epoch loss and validation metrics
+    history.json   per-epoch loss and validation metrics, device, total time, peak memory
     test.json      test metrics of best.pt
 
 Example:
@@ -25,6 +25,7 @@ import os
 import random
 import re
 import shutil
+import sys
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -51,6 +52,10 @@ AUG_SUFFIX_REGEX = (
 )
 
 SPLITS = ("train", "val", "test")
+
+# Loaders stay referenced here until the interpreter exits. Dropping them at the end of main() stops the
+# worker processes one by one, which can wait 5 s per worker (about a minute for 3 loaders x 4 workers).
+_LOADERS = []
 
 
 # ---------------------------------------------------------------- dataset scan
@@ -343,6 +348,26 @@ def tune_bias(y_true, scores, classes, limit=3.0, steps=61, rounds=2):
     return bias
 
 
+def peak_memory_mb(device):
+    """Return (peak memory of this process in MB, GPU memory in MB or None).
+
+    DataLoader worker processes are not counted. On CUDA the GPU value is the peak allocation; on
+    MPS it is what the driver holds now, which only grows during a run."""
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak /= (1 << 20) if sys.platform == "darwin" else (1 << 10)  # macOS reports bytes, Linux KB
+    except ImportError:  # Windows
+        import psutil
+        peak = psutil.Process().memory_info().peak_wset / (1 << 20)
+    gpu = None
+    if device.type == "cuda":
+        gpu = torch.cuda.max_memory_allocated() / (1 << 20)
+    elif device.type == "mps":
+        gpu = torch.mps.driver_allocated_memory() / (1 << 20)
+    return round(peak, 1), None if gpu is None else round(gpu, 1)
+
+
 # ---------------------------------------------------------------- training
 
 def run_stage(stage, model, loaders, device, args, state, classes):
@@ -441,6 +466,7 @@ def main():
     ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
     ap.add_argument("--device", default="auto", help="auto, cuda, mps or cpu.")
     args = ap.parse_args()
+    started = time.time()
 
     root = os.path.abspath(args.data)
     if not os.path.isdir(root):
@@ -468,6 +494,7 @@ def main():
     set_seed(args.seed)
     device = get_device(args.device)
     loaders = {s: make_loader(split, s, args.img_size, args.batch_size, args.workers) for s in SPLITS}
+    _LOADERS.append(loaders)
     model = build_model(len(classes)).to(device)
     state = {"best_f1": -1.0, "best": None, "history": [], "class_weights": None}
     if args.class_weights:
@@ -478,9 +505,6 @@ def main():
     print(f"Device: {device}  output: {args.out}")
     run_stage(1, model, loaders, device, args, state, classes)
     run_stage(2, model, loaders, device, args, state, classes)
-    write_json(os.path.join(args.out, "history.json"),
-               {"best": state["best"], "best_val_macro_f1": state["best_f1"],
-                "args": vars(args), "history": state["history"]})
 
     # 3) Test the best checkpoint once. Tune hyperparameters on val only.
     best_path = os.path.join(args.out, "best.pt")
@@ -502,7 +526,16 @@ def main():
         print("Score shift: " + "  ".join(f"{c}={b:+.2f}" for c, b in zip(classes, bias)) +
               f"  (test macro-F1 before: {test['before_bias_tuning']['macro_f1']:.4f})")
     write_json(os.path.join(args.out, "test.json"), test)
+
+    peak_mb, gpu_mb = peak_memory_mb(device)
+    write_json(os.path.join(args.out, "history.json"),
+               {"best": state["best"], "best_val_macro_f1": state["best_f1"], "device": str(device),
+                "train_seconds": sum(h["seconds"] for h in state["history"]),
+                "total_seconds": time.time() - started, "peak_memory_mb": peak_mb, "gpu_memory_mb": gpu_mb,
+                "args": vars(args), "history": state["history"]})
     print(f"Best val macro-F1 {state['best_f1']:.4f} at {state['best']}")
+    print(f"Total {time.time() - started:.0f} s  peak memory {peak_mb} MB" +
+          ("" if gpu_mb is None else f"  GPU memory {gpu_mb} MB"))
     print(f"Test macro-F1 {test['macro_f1']:.4f}  acc {test['accuracy']:.4f}  " +
           "  ".join(f"{c}:{v['recall']:.3f}" for c, v in test["per_class"].items()))
     print(f"Saved to {args.out}")
