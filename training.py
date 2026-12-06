@@ -308,13 +308,39 @@ def classification_metrics(y_true, y_pred, classes):
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, classes):
+def predict_scores(model, loader, device):
+    """Return (true labels, class scores) of every image in the loader as numpy arrays."""
     model.eval()
-    y_true, y_pred = [], []
+    y_true, scores = [], []
     for x, y in loader:
-        y_pred.extend(model(x.to(device)).argmax(1).cpu().tolist())
+        scores.append(model(x.to(device)).float().cpu().numpy())
         y_true.extend(y.tolist())
-    return classification_metrics(y_true, y_pred, classes)
+    return np.array(y_true), np.concatenate(scores)
+
+
+def evaluate(model, loader, device, classes):
+    y_true, scores = predict_scores(model, loader, device)
+    return classification_metrics(y_true, scores.argmax(1), classes)
+
+
+def tune_bias(y_true, scores, classes, limit=3.0, steps=61, rounds=2):
+    """Find a per-class offset for the scores that maximizes Macro-F1 on the given (validation) data.
+
+    For two classes this is the same as moving the 0.5 decision threshold. The last class stays at 0;
+    the others are searched one at a time on a grid in [-limit, limit]. Ties keep the smallest change."""
+    bias = np.zeros(len(classes))
+    grid = sorted(np.linspace(-limit, limit, steps), key=abs)  # smallest shift first, so ties stay near 0
+    for _ in range(rounds if len(classes) > 2 else 1):
+        for c in range(len(classes) - 1):
+            best_f1, best_delta = -1.0, 0.0
+            for delta in grid:
+                trial = bias.copy()
+                trial[c] = delta
+                f1 = classification_metrics(y_true, (scores + trial).argmax(1), classes)["macro_f1"]
+                if f1 > best_f1 + 1e-9:
+                    best_f1, best_delta = f1, delta
+            bias[c] = best_delta
+    return bias
 
 
 # ---------------------------------------------------------------- training
@@ -404,6 +430,9 @@ def main():
     ap.add_argument("--label-smoothing", type=float, default=0.0)
     ap.add_argument("--class-weights", action="store_true",
                     help="Weight the loss by inverse class frequency, so rare classes count as much as common ones.")
+    ap.add_argument("--tune-bias", action="store_true",
+                    help="After training, shift the class scores to maximize validation Macro-F1 (for two "
+                         "classes: move the decision threshold) and store the shift in the model's last layer.")
     ap.add_argument("--unfreeze-from", type=int, default=14,
                     help="Index into model.features (0-18) from which blocks are unfrozen in stage 2.")
     ap.add_argument("--no-freeze-bn", dest="freeze_bn", action="store_false",
@@ -454,8 +483,24 @@ def main():
                 "args": vars(args), "history": state["history"]})
 
     # 3) Test the best checkpoint once. Tune hyperparameters on val only.
-    best, _ = load_model(os.path.join(args.out, "best.pt"), map_location=device)
-    test = evaluate(best.to(device), loaders["test"], device, classes)
+    best_path = os.path.join(args.out, "best.pt")
+    best, ckpt = load_model(best_path, map_location=device)
+    best = best.to(device)
+    y_test, test_scores = predict_scores(best, loaders["test"], device)
+    test = classification_metrics(y_test, test_scores.argmax(1), classes)
+    if args.tune_bias:
+        y_val, val_scores = predict_scores(best, loaders["val"], device)
+        bias = tune_bias(y_val, val_scores, classes)
+        # Adding the shift to the last layer's bias makes plain argmax use it, also after ONNX export.
+        best.classifier[1].bias.data += torch.tensor(bias, dtype=torch.float32, device=device)
+        ckpt.update(state_dict=best.state_dict(), bias_shift=bias.tolist())
+        torch.save(ckpt, best_path)
+        tuned = classification_metrics(y_test, (test_scores + bias).argmax(1), classes)
+        tuned["bias_shift"] = bias.tolist()
+        tuned["before_bias_tuning"] = test
+        test = tuned
+        print("Score shift: " + "  ".join(f"{c}={b:+.2f}" for c, b in zip(classes, bias)) +
+              f"  (test macro-F1 before: {test['before_bias_tuning']['macro_f1']:.4f})")
     write_json(os.path.join(args.out, "test.json"), test)
     print(f"Best val macro-F1 {state['best_f1']:.4f} at {state['best']}")
     print(f"Test macro-F1 {test['macro_f1']:.4f}  acc {test['accuracy']:.4f}  " +
