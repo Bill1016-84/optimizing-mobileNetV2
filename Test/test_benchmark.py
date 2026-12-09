@@ -1,12 +1,12 @@
-"""Tests for rose_blight.benchmark: timing, loading PyTorch and ONNX models, and the CSV row."""
+"""Tests for Modules.benchmark: timing, loading PyTorch and ONNX models, and the CSV row."""
 import csv
 import sys
 
 import numpy as np
 import torch
 
-from rose_blight import benchmark as B
-from rose_blight.training import build_model
+from Modules import benchmark as B
+from Modules.training import build_model
 
 from .helpers import SIZE
 

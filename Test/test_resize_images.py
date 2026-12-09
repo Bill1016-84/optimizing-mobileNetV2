@@ -1,4 +1,4 @@
-"""Tests for rose_blight.resize_images: finding images, the leaf box, alpha flattening and the resized copies."""
+"""Tests for Modules.resize_images: finding images, the leaf box, alpha flattening and the resized copies."""
 import os
 import sys
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from rose_blight import resize_images as R
+from Modules import resize_images as R
 
 from .helpers import build_tiny_dataset
 

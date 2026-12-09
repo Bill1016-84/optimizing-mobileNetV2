@@ -1,6 +1,6 @@
-"""rose_blight: shrink MobileNetV2 for classifying healthy vs Botrytis blight rose leaves on low-end devices.
+"""Modules: the code of the project, one module per step of shrinking MobileNetV2 for rose blight on low-end devices.
 
-Modules (run each with `python -m rose_blight.<module> --help`):
+Modules (run each with `python -m Modules.<module> --help`):
     resize_images     pre-resize the dataset once (RGBA flattened onto black, optional leaf crop)
     training          grouped train/val/test split, two-stage fine-tuning, one test evaluation
     analyze_failures  per-image predictions with confidence, brightness and sharpness

@@ -4,8 +4,8 @@ Reads test.json from each model folder (one folder per seed, same data and setti
 Folder arguments may contain wildcards. --file picks another result file, e.g. test_qat_int8.json.
 
 Example:
-    python -m rose_blight.summarize_runs "model/rose_binary_224_224_s*"
-    python -m rose_blight.summarize_runs "model/final_160_p*" --file test_qat_int8.json
+    python -m Modules.summarize_runs "model/rose_binary_224_224_s*"
+    python -m Modules.summarize_runs "model/final_160_p*" --file test_qat_int8.json
 """
 import argparse
 import glob

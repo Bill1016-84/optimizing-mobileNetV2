@@ -1,4 +1,4 @@
-"""Tests for rose_blight.analyze_failures: image statistics, predictions and the per-image CSV."""
+"""Tests for Modules.analyze_failures: image statistics, predictions and the per-image CSV."""
 import csv
 import json
 import sys
@@ -8,8 +8,8 @@ import pytest
 import torch
 from PIL import Image, ImageFilter
 
-from rose_blight import analyze_failures as A
-from rose_blight.training import load_model
+from Modules import analyze_failures as A
+from Modules.training import load_model
 
 from .helpers import SIZE
 

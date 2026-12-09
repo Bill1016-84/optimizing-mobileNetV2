@@ -1,10 +1,10 @@
-"""Tests for rose_blight.summarize_runs: reading test.json files and printing mean, std and range."""
+"""Tests for Modules.summarize_runs: reading test.json files and printing mean, std and range."""
 import json
 import sys
 
 import pytest
 
-from rose_blight import summarize_runs as S
+from Modules import summarize_runs as S
 
 
 def fake_run(folder, macro_f1, blight_recall):

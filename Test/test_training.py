@@ -1,4 +1,4 @@
-"""Tests for rose_blight.training: scanning, grouped split, transforms, model setup, metrics and a tiny full run."""
+"""Tests for Modules.training: scanning, grouped split, transforms, model setup, metrics and a tiny full run."""
 import json
 import os
 import random
@@ -11,7 +11,7 @@ import torch
 from PIL import Image
 from torch import nn
 
-from rose_blight import training as T
+from Modules import training as T
 
 from .helpers import SIZE
 

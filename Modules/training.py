@@ -15,8 +15,8 @@ Outputs go to model/<data folder>_<img size>_s<seed>/ (or --out):
     test.json      test metrics of best.pt
 
 Example:
-    python -m rose_blight.training --data data/rose
-    python -m rose_blight.training --data data/rose_binary --img-size 160 --seed 1
+    python -m Modules.training --data data/rose
+    python -m Modules.training --data data/rose_binary --img-size 160 --seed 1
 """
 import argparse
 import hashlib

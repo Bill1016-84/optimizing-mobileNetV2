@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from rose_blight import export_onnx, training
+from Modules import export_onnx, training
 
 from .helpers import SIZE, build_tiny_dataset
 
