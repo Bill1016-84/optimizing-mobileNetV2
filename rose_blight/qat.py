@@ -11,6 +11,8 @@ Reads best.pt and split.json from a model folder written by training.py and writ
     model_qat_int8.onnx   INT8 model
     test_qat_int8.json    test metrics of the INT8 model
     qat.json              per-epoch history, time and peak memory
+With --no-fake-quant (a control run: same epochs, no rounding simulation) the files are named model_ctrl*.onnx,
+test_ctrl_int8.json and ctrl.json instead.
 
 Example:
     python -m rose_blight.qat --model model/rose_binary_224_224_s0
@@ -128,7 +130,11 @@ def main():
     ap.add_argument("--calib", type=int, default=100, help="Number of training images to calibrate on.")
     ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
     ap.add_argument("--device", default="auto", help="auto, cuda, mps or cpu.")
+    ap.add_argument("--no-fake-quant", action="store_true",
+                    help="Control run: the same epochs and settings with the rounding simulation switched off, "
+                         "to separate the effect of QAT from the extra training. Writes model_ctrl* files.")
     args = ap.parse_args()
+    tag = "ctrl" if args.no_fake_quant else "qat"  # prefix of the output files
 
     t_start = time.time()
     set_seed(args.seed)
@@ -148,6 +154,8 @@ def main():
     criterion = nn.CrossEntropyLoss(weight=weights, label_smoothing=train_args.get("label_smoothing", 0.0))
 
     model = prepare_qat_fx(model.train(), qat_config(), (torch.randn(1, 3, size, size),)).to(device)
+    if args.no_fake_quant:
+        model.apply(disable_fake_quant)  # train_epoch only switches observers, so this stays off
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr,
                                   weight_decay=train_args.get("weight_decay", 1e-4))
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(args.epochs, 1))
@@ -176,16 +184,16 @@ def main():
         print("Score shift per class: " + "  ".join(f"{c} {b:+.2f}" for c, b in zip(classes, bias_shift)))
     train_seconds = time.time() - t_start
 
-    fp32 = os.path.join(args.model, "model_qat.onnx")
-    int8 = os.path.join(args.model, "model_qat_int8.onnx")
+    fp32 = os.path.join(args.model, f"model_{tag}.onnx")
+    int8 = os.path.join(args.model, f"model_{tag}_int8.onnx")
     export_fp32(model, size, fp32)
     calib = quantize_int8.quantize(fp32, int8, split, size, args.calib, args.seed)
 
     test = [it for it in split["items"] if it["split"] == "test"]
     metrics, _ = quantize_int8.evaluate(int8, test, split["root"], size, classes)
-    write_json(os.path.join(args.model, "test_qat_int8.json"), metrics)
+    write_json(os.path.join(args.model, f"test_{tag}_int8.json"), metrics)
     peak, gpu = peak_memory_mb(device)
-    write_json(os.path.join(args.model, "qat.json"),
+    write_json(os.path.join(args.model, f"{tag}.json"),
                {"args": vars(args), "device": str(device), "history": history, "best_val_macro_f1": best_f1,
                 "bias_shift": bias_shift,
                 "train_seconds": train_seconds, "total_seconds": time.time() - t_start,
@@ -194,8 +202,8 @@ def main():
     ptq = os.path.join(args.model, "model_int8.onnx")
     if os.path.exists(ptq):  # written by quantize_int8.py; shown for comparison when present
         quantize_int8.describe("ptq", ptq, quantize_int8.evaluate(ptq, test, split["root"], size, classes)[0])
-    quantize_int8.describe("qat", int8, metrics)
-    print(f"QAT took {train_seconds:.0f} s (calibrated on {len(calib)} train images)")
+    quantize_int8.describe(tag, int8, metrics)
+    print(f"{'Control (no fake quantization)' if args.no_fake_quant else 'QAT'} took {train_seconds:.0f} s (calibrated on {len(calib)} train images)")
 
 
 if __name__ == "__main__":

@@ -56,3 +56,30 @@ def test_main_writes_qat_outputs(run_copy, monkeypatch, capsys):
     info = json.loads((run_copy / "qat.json").read_text(encoding="utf-8"))
     assert len(info["history"]) == 1 and len(info["bias_shift"]) == 2  # the run used --tune-bias
     assert "QAT took" in capsys.readouterr().out
+
+
+def test_main_control_run_writes_ctrl_files_and_leaves_qat_files_alone(run_copy, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["qat", "--model", str(run_copy), "--epochs", "1", "--batch-size", "8",
+                                      "--calib", "4", "--workers", "0", "--device", "cpu", "--no-fake-quant"])
+    Q.main()
+    for name in ("model_ctrl.onnx", "model_ctrl_int8.onnx", "test_ctrl_int8.json", "ctrl.json"):
+        assert (run_copy / name).exists()
+    assert not (run_copy / "model_qat_int8.onnx").exists()  # a control run never overwrites QAT results
+    assert json.loads((run_copy / "ctrl.json").read_text(encoding="utf-8"))["args"]["no_fake_quant"] is True
+    assert "Control (no fake quantization) took" in capsys.readouterr().out
+
+
+def test_control_run_has_fake_quantization_switched_off(run_copy, monkeypatch):
+    from torch.ao.quantization import FakeQuantize
+    seen = []
+    real_train_epoch = Q.train_epoch
+
+    def spy(model, *args, **kwargs):
+        seen.append({m.fake_quant_enabled.item() for m in model.modules() if isinstance(m, FakeQuantize)})
+        return real_train_epoch(model, *args, **kwargs)
+
+    monkeypatch.setattr(Q, "train_epoch", spy)
+    monkeypatch.setattr(sys, "argv", ["qat", "--model", str(run_copy), "--epochs", "1", "--batch-size", "8",
+                                      "--calib", "4", "--workers", "0", "--device", "cpu", "--no-fake-quant"])
+    Q.main()
+    assert seen == [{0}]  # every FakeQuantize module was off during training
