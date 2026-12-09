@@ -4,7 +4,7 @@ Reads best.pt and split.json from a model folder written by training.py, writes 
 runs the same images through both versions and prints how often the predictions agree.
 
 Example:
-    python -m rose_blight.export_onnx --model model/rose_binary_224_224_s0
+    python -m Modules.export_onnx --model model/rose_binary_224_224_s0
 """
 import argparse
 import json

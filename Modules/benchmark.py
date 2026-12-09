@@ -5,8 +5,8 @@ numbers clean) and with the same settings for every variant. Each run appends a 
 come from recorded numbers.
 
 Example:
-    python -m rose_blight.benchmark --model model/rose_binary_224_224_s0/best.pt
-    python -m rose_blight.benchmark --model model/rose_binary_224_224_s0/model.onnx
+    python -m Modules.benchmark --model model/rose_binary_224_224_s0/best.pt
+    python -m Modules.benchmark --model model/rose_binary_224_224_s0/model.onnx
 """
 import argparse
 import csv

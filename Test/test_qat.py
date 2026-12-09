@@ -1,4 +1,4 @@
-"""Tests for rose_blight.qat: fake-quantize settings, one QAT epoch, fp32 export with BatchNorm folded, full run."""
+"""Tests for Modules.qat: fake-quantize settings, one QAT epoch, fp32 export with BatchNorm folded, full run."""
 import json
 import sys
 
@@ -9,8 +9,8 @@ from torch import nn
 from torch.ao.quantization import QConfigMapping
 from torch.ao.quantization.quantize_fx import prepare_qat_fx
 
-from rose_blight import qat as Q
-from rose_blight.training import build_model, make_loader
+from Modules import qat as Q
+from Modules.training import build_model, make_loader
 
 from .helpers import SIZE
 

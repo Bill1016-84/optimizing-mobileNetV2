@@ -15,7 +15,7 @@ With --no-fake-quant (a control run: same epochs, no rounding simulation) the fi
 test_ctrl_int8.json and ctrl.json instead.
 
 Example:
-    python -m rose_blight.qat --model model/rose_binary_224_224_s0
+    python -m Modules.qat --model model/rose_binary_224_224_s0
 """
 import argparse
 import copy

@@ -4,7 +4,7 @@ Loads best.pt and split.json from a model folder written by training.py, predict
 (default: test) and writes <split>_predictions.csv into that folder. Prints the mistakes, most confident first.
 
 Example:
-    python -m rose_blight.analyze_failures --model model/rose_binary_224_224_s0
+    python -m Modules.analyze_failures --model model/rose_binary_224_224_s0
 """
 import argparse
 import csv

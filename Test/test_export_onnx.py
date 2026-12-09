@@ -1,4 +1,4 @@
-"""Tests for rose_blight.export_onnx: valid ONNX file, agreement with PyTorch, and a stored score shift surviving."""
+"""Tests for Modules.export_onnx: valid ONNX file, agreement with PyTorch, and a stored score shift surviving."""
 import json
 import sys
 
@@ -7,8 +7,8 @@ import onnx
 import onnxruntime as ort
 import torch
 
-from rose_blight import export_onnx as E
-from rose_blight.training import load_model
+from Modules import export_onnx as E
+from Modules.training import load_model
 
 from .helpers import SIZE
 
@@ -30,7 +30,7 @@ def test_compare_reports_full_agreement(exported_run):
 
 
 def test_stored_score_shift_survives_export(tmp_path):
-    from rose_blight.training import build_model
+    from Modules.training import build_model
     model = build_model(2, pretrained=False).eval()
     model.classifier[1].bias.data += torch.tensor([50.0, 0.0])  # what --tune-bias stores in the last layer
     path = str(tmp_path / "shifted.onnx")

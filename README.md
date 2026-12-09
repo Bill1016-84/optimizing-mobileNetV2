@@ -3,7 +3,7 @@ Optimizing MobileNetV2 to work on low-end mobile devices classifying rose blight
 
 ## Purpose
 
-`rose_blight` is a Python package for one task: telling healthy rose leaves from leaves with Botrytis blight on
+This repository is a Python package for one task: telling healthy rose leaves from leaves with Botrytis blight on
 small devices (low-end phones, drones). It trains a MobileNetV2 classifier, then shrinks and speeds it up, and
 measures what each step costs:
 
@@ -18,23 +18,25 @@ measures what each step costs:
 
 | Path | Purpose |
 |---|---|
-| `rose_blight/` | The package (all code) |
-| `rose_blight/__init__.py` | Marks the folder as a package; lists the modules |
-| `rose_blight/resize_images.py` | Pre-resize the dataset once (RGBA flattened onto black, optional leaf crop) |
-| `rose_blight/training.py` | Grouped split, two-stage fine-tuning, one test evaluation |
-| `rose_blight/analyze_failures.py` | Per-image predictions with confidence, brightness and sharpness |
-| `rose_blight/export_onnx.py` | PyTorch model to ONNX, with a prediction-agreement check |
-| `rose_blight/quantize_int8.py` | Post-training INT8 quantization of the ONNX model |
-| `rose_blight/qat.py` | Quantization-aware training, then INT8 |
-| `rose_blight/benchmark.py` | File size, parameters, memory and CPU latency |
-| `rose_blight/summarize_runs.py` | Mean, standard deviation and range of test metrics over several runs |
-| `tests/` | Unit tests (`pytest`), run on tiny synthetic data |
+| `README.md` | This file: purpose, layout and usage |
+| `__init__.py` | Marks the repository as a Python package |
+| `Modules/` | All the code, one module per step |
+| `Modules/__init__.py` | Marks the folder as a package; lists the modules |
+| `Modules/resize_images.py` | Pre-resize the dataset once (RGBA flattened onto black, optional leaf crop) |
+| `Modules/training.py` | Grouped split, two-stage fine-tuning, one test evaluation |
+| `Modules/analyze_failures.py` | Per-image predictions with confidence, brightness and sharpness |
+| `Modules/export_onnx.py` | PyTorch model to ONNX, with a prediction-agreement check |
+| `Modules/quantize_int8.py` | Post-training INT8 quantization of the ONNX model |
+| `Modules/qat.py` | Quantization-aware training, then INT8 |
+| `Modules/benchmark.py` | File size, parameters, memory and CPU latency |
+| `Modules/summarize_runs.py` | Mean, standard deviation and range of test metrics over several runs |
+| `Test/` | Unit tests, one `test_*.py` per module (`pytest`), run on tiny synthetic data |
 | `OPTIMIZATION_LOG.md` | What each optimization step changed, measured over 5 splits |
 | `data/` | Datasets, one subfolder per class (not in git) |
 | `model/` | Trained models and benchmark results (not in git) |
 
 Everything runs with Python on macOS and Windows; there are no shell scripts. Every module has a command line:
-run it from the repository root with `python -m rose_blight.<module> --help`.
+run it from the repository root with `python -m Modules.<module> --help`.
 
 ## Installation
 
@@ -62,28 +64,28 @@ A typical run, from raw images to a measured INT8 model (paths follow the defaul
 
 ```bash
 # 1. Resize the images once, to 224 and 160 pixels  ->  data/rose_binary_224, data/rose_binary_160
-python -m rose_blight.resize_images --data data/rose_binary --sizes 224 160
+python -m Modules.resize_images --data data/rose_binary --sizes 224 160
 
 # 2. Train and test (three seeds give a spread)  ->  model/rose_binary_224_224_s0 ...
-python -m rose_blight.training --data data/rose_binary_224 --img-size 224 --group-gap 2 --seed 0
-python -m rose_blight.summarize_runs "model/rose_binary_224_224_s*"
+python -m Modules.training --data data/rose_binary_224 --img-size 224 --group-gap 2 --seed 0
+python -m Modules.summarize_runs "model/rose_binary_224_224_s*"
 
 # 3. Export to ONNX, then INT8 (after training, or with QAT)
-python -m rose_blight.export_onnx --model model/rose_binary_224_224_s0
-python -m rose_blight.quantize_int8 --model model/rose_binary_224_224_s0
-python -m rose_blight.qat --model model/rose_binary_224_224_s0
+python -m Modules.export_onnx --model model/rose_binary_224_224_s0
+python -m Modules.quantize_int8 --model model/rose_binary_224_224_s0
+python -m Modules.qat --model model/rose_binary_224_224_s0
 
 # 4. Measure size, memory and CPU latency (appends a row to model/benchmarks.csv)
-python -m rose_blight.benchmark --model model/rose_binary_224_224_s0/model_int8.onnx
+python -m Modules.benchmark --model model/rose_binary_224_224_s0/model_int8.onnx
 
 # 5. See which test images are wrong, and how confident the model was
-python -m rose_blight.analyze_failures --model model/rose_binary_224_224_s0
+python -m Modules.analyze_failures --model model/rose_binary_224_224_s0
 ```
 
 The functions can also be used from Python:
 
 ```python
-from rose_blight.training import build_split, load_model
+from Modules.training import build_split, load_model
 
 split = build_split("data/rose_binary_224", ratios=(0.7, 0.15, 0.15), seed=0, group_gap=2)
 model, checkpoint = load_model("model/rose_binary_224_224_s0/best.pt")
@@ -121,7 +123,7 @@ Each subfolder is one class. Class names are the folder names in lowercase snake
 ## Training
 
 ```bash
-python -m rose_blight.training --data data/rose
+python -m Modules.training --data data/rose
 ```
 
 This will:
@@ -143,7 +145,7 @@ Output in `model/<data folder>_<img size>_s<seed>/`, e.g. `model/rose_224_s0/`:
 | `test.json` | Test accuracy, Macro-F1, per-class precision/recall/F1, confusion matrix |
 
 An existing output folder is never overwritten unless you pass `--overwrite`. Run
-`python -m rose_blight.training --help` for all options.
+`python -m Modules.training --help` for all options.
 
 ### Training on fewer classes
 
@@ -153,7 +155,7 @@ On Windows, copy the folders; on macOS you can also use symlinks:
 ```bash
 mkdir data/rose_binary
 ln -s "$PWD/data/rose/Healthy" "$PWD/data/rose/botrytis blight" data/rose_binary/
-python -m rose_blight.training --data data/rose_binary        # -> model/rose_binary_224_s0/
+python -m Modules.training --data data/rose_binary        # -> model/rose_binary_224_s0/
 ```
 
 Macro-F1 is not comparable between class sets. Different class folders also give a different split,
@@ -176,7 +178,7 @@ so the test images differ from the 4-class run.
 - `--unfreeze-from 0 --lr-ft-backbone 1e-4`: fine-tune the whole network.
 
 `OPTIMIZATION_LOG.md` lists what each of these changed, measured over 5 splits. Its commands were written
-before the package layout; read `python training.py` as `python -m rose_blight.training` (and likewise for the
+before the package layout; read `python training.py` as `python -m Modules.training` (and likewise for the
 other modules).
 
 ## Notes

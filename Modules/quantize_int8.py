@@ -5,7 +5,7 @@ split.json from a model folder (run export_onnx.py first), calibrates on random 
 model_int8.onnx and test_int8.json next to them, and compares the original and INT8 models on the test split.
 
 Example:
-    python -m rose_blight.quantize_int8 --model model/rose_binary_224_224_s0
+    python -m Modules.quantize_int8 --model model/rose_binary_224_224_s0
 """
 import argparse
 import gc
@@ -131,7 +131,7 @@ def main():
     fp32 = os.path.join(args.model, "model.onnx")
     int8 = os.path.join(args.model, "model_int8.onnx")
     if not os.path.exists(fp32):
-        raise SystemExit(f"{fp32} not found; run python -m rose_blight.export_onnx first.")
+        raise SystemExit(f"{fp32} not found; run python -m Modules.export_onnx first.")
     with open(os.path.join(args.model, "split.json"), encoding="utf-8") as f:
         split = json.load(f)
     root, classes = split["root"], split["classes"]

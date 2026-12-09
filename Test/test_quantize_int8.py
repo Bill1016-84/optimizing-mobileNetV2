@@ -1,11 +1,11 @@
-"""Tests for rose_blight.quantize_int8: calibration reader, scoring, INT8 conversion and the command line."""
+"""Tests for Modules.quantize_int8: calibration reader, scoring, INT8 conversion and the command line."""
 import json
 import os
 import sys
 
 import pytest
 
-from rose_blight import quantize_int8 as Q
+from Modules import quantize_int8 as Q
 
 from .helpers import SIZE
 
