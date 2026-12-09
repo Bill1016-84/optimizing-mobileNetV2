@@ -8,9 +8,11 @@ Example:
     python -m rose_blight.quantize_int8 --model model/rose_binary_224_224_s0
 """
 import argparse
+import gc
 import json
 import os
 import random
+import time
 
 import onnxruntime as ort
 from onnxruntime.quantization import (CalibrationDataReader, CalibrationMethod, QuantFormat, QuantType,
@@ -102,7 +104,17 @@ def quantize(fp32, int8, split, size, n_calib=100, seed=0, method="minmax"):
     quantize_static(pre, int8, ImageReader(split["root"], calib, size), quant_format=QuantFormat.QDQ,
                     per_channel=True, weight_type=QuantType.QInt8, activation_type=QuantType.QUInt8,
                     calibrate_method=METHODS[method])
-    os.remove(pre)  # temporary file
+    # On Windows ONNX Runtime can still hold the temporary file for a moment after quantizing (seen once in
+    # five runs), so release leftover sessions first and retry a few times.
+    gc.collect()
+    for attempt in range(5):
+        try:
+            os.remove(pre)  # temporary file
+            break
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(1)
     return calib
 
 

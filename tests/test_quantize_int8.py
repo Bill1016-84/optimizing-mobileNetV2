@@ -72,3 +72,30 @@ def test_main_needs_the_fp32_model_first(run_copy, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["quantize_int8", "--model", str(run_copy)])
     with pytest.raises(SystemExit):
         Q.main()
+
+
+def test_quantize_retries_when_the_temporary_file_is_briefly_locked(exported_run, tmp_path, monkeypatch):
+    real_remove, calls = os.remove, []
+
+    def flaky_remove(path):
+        calls.append(path)
+        if len(calls) < 3:
+            raise PermissionError("locked")  # what Windows reports while ONNX Runtime still holds the file
+        real_remove(path)
+
+    monkeypatch.setattr(os, "remove", flaky_remove)
+    monkeypatch.setattr(Q.time, "sleep", lambda s: None)
+    int8 = str(tmp_path / "int8.onnx")
+    Q.quantize(str(exported_run / "model.onnx"), int8, load_split(exported_run), SIZE, n_calib=4)
+    assert len(calls) == 3 and not os.path.exists(int8 + ".pre.onnx")
+
+
+def test_quantize_gives_up_when_the_file_stays_locked(exported_run, tmp_path, monkeypatch):
+    def always_locked(path):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "remove", always_locked)
+    monkeypatch.setattr(Q.time, "sleep", lambda s: None)
+    with pytest.raises(PermissionError):
+        Q.quantize(str(exported_run / "model.onnx"), str(tmp_path / "int8.onnx"), load_split(exported_run),
+                   SIZE, n_calib=4)
