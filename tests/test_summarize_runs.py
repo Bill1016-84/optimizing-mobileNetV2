@@ -43,3 +43,14 @@ def test_main_without_matches(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["summarize_runs", str(tmp_path / "nothing*")])
     with pytest.raises(SystemExit):
         S.main()
+
+
+def test_main_reads_another_result_file(tmp_path, monkeypatch, capsys):
+    for i, f1 in enumerate((0.6, 0.8)):
+        fake_run(tmp_path / f"run_s{i}", 0.1, 0.5)  # test.json: must be ignored
+        (tmp_path / f"run_s{i}" / "test_qat_int8.json").write_text(
+            json.dumps({"accuracy": f1, "macro_f1": f1, "per_class": {"healthy": {"recall": f1}}}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["summarize_runs", str(tmp_path / "run_s*"), "--file", "test_qat_int8.json"])
+    S.main()
+    line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("macro_f1"))
+    assert "mean 0.7000" in line
