@@ -4,7 +4,7 @@ Loads best.pt and split.json from a model folder written by training.py, predict
 (default: test) and writes <split>_predictions.csv into that folder. Prints the mistakes, most confident first.
 
 Example:
-    python analyze_failures.py --model model/rose_binary_224_224_s0
+    python -m rose_blight.analyze_failures --model model/rose_binary_224_224_s0
 """
 import argparse
 import csv
@@ -16,7 +16,7 @@ import torch
 from PIL import Image
 from torch.utils.data import DataLoader
 
-from training import ImageListDataset, eval_transform, get_device, load_model
+from .training import ImageListDataset, eval_transform, get_device, load_model
 
 
 def predict(model, items, root, size, device):
