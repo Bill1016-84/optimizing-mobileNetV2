@@ -5,8 +5,8 @@ numbers clean) and with the same settings for every variant. Each run appends a 
 come from recorded numbers.
 
 Example:
-    python benchmark.py --model model/rose_binary_224_224_s0/best.pt
-    python benchmark.py --model model/rose_binary_224_224_s0/model.onnx
+    python -m rose_blight.benchmark --model model/rose_binary_224_224_s0/best.pt
+    python -m rose_blight.benchmark --model model/rose_binary_224_224_s0/model.onnx
 """
 import argparse
 import csv
@@ -20,7 +20,7 @@ import onnxruntime as ort
 import psutil
 import torch
 
-from training import load_model
+from .training import load_model
 
 MB = 1e6
 

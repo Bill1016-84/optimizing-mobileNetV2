@@ -5,7 +5,7 @@ split.json from a model folder (run export_onnx.py first), calibrates on random 
 model_int8.onnx and test_int8.json next to them, and compares the original and INT8 models on the test split.
 
 Example:
-    python quantize_int8.py --model model/rose_binary_224_224_s0
+    python -m rose_blight.quantize_int8 --model model/rose_binary_224_224_s0
 """
 import argparse
 import json
@@ -18,7 +18,7 @@ from onnxruntime.quantization import (CalibrationDataReader, CalibrationMethod, 
 from onnxruntime.quantization.shape_inference import quant_pre_process
 from torch.utils.data import DataLoader
 
-from training import ImageListDataset, classification_metrics, eval_transform
+from .training import ImageListDataset, classification_metrics, eval_transform
 
 # minmax uses the full range seen; percentile cuts off rare extreme values for finer steps.
 METHODS = {"minmax": CalibrationMethod.MinMax, "percentile": CalibrationMethod.Percentile}
@@ -119,7 +119,7 @@ def main():
     fp32 = os.path.join(args.model, "model.onnx")
     int8 = os.path.join(args.model, "model_int8.onnx")
     if not os.path.exists(fp32):
-        raise SystemExit(f"{fp32} not found; run export_onnx.py first.")
+        raise SystemExit(f"{fp32} not found; run python -m rose_blight.export_onnx first.")
     with open(os.path.join(args.model, "split.json"), encoding="utf-8") as f:
         split = json.load(f)
     root, classes = split["root"], split["classes"]

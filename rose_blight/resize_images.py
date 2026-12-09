@@ -8,8 +8,8 @@ With --crop-leaf the image is first cut to a square around the non-transparent p
 the frame instead of sharing it with empty background. Output then goes to <data>_leaf_<size>/.
 
 Example:
-    python resize_images.py --data data/rose_binary --sizes 224 160
-    python resize_images.py --data data/rose --sizes 224 --crop-leaf
+    python -m rose_blight.resize_images --data data/rose_binary --sizes 224 160
+    python -m rose_blight.resize_images --data data/rose --sizes 224 --crop-leaf
 """
 import argparse
 import os

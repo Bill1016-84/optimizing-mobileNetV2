@@ -13,7 +13,7 @@ Reads best.pt and split.json from a model folder written by training.py and writ
     qat.json              per-epoch history, time and peak memory
 
 Example:
-    python qat.py --model model/rose_binary_224_224_s0
+    python -m rose_blight.qat --model model/rose_binary_224_224_s0
 """
 import argparse
 import copy
@@ -37,8 +37,8 @@ from torch.ao.quantization import (FakeQuantize, MovingAverageMinMaxObserver,  #
 from torch.ao.quantization.quantize_fx import prepare_qat_fx  # noqa: E402
 from torch.nn.utils.fusion import fuse_conv_bn_weights  # noqa: E402
 
-import quantize_int8  # noqa: E402
-from training import (_LOADERS, evaluate, get_device, load_model, make_loader, peak_memory_mb,  # noqa: E402
+from . import quantize_int8  # noqa: E402
+from .training import (_LOADERS, evaluate, get_device, load_model, make_loader, peak_memory_mb,  # noqa: E402
                       predict_scores, set_seed, tune_bias, write_json)
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)

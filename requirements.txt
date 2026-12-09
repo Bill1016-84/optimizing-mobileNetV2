@@ -5,3 +5,6 @@ pillow
 psutil
 onnx
 onnxruntime
+
+# tests
+pytest

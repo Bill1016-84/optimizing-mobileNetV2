@@ -4,7 +4,7 @@ Reads best.pt and split.json from a model folder written by training.py, writes 
 runs the same images through both versions and prints how often the predictions agree.
 
 Example:
-    python export_onnx.py --model model/rose_binary_224_224_s0
+    python -m rose_blight.export_onnx --model model/rose_binary_224_224_s0
 """
 import argparse
 import json
@@ -16,7 +16,7 @@ import onnxruntime as ort
 import torch
 from torch.utils.data import DataLoader
 
-from training import ImageListDataset, eval_transform, load_model
+from .training import ImageListDataset, eval_transform, load_model
 
 
 def export(model, size, path):

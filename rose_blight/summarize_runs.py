@@ -4,7 +4,7 @@ Reads test.json from each model folder (one folder per seed, same data and setti
 Folder arguments may contain wildcards.
 
 Example:
-    python summarize_runs.py "model/rose_binary_224_224_s*"
+    python -m rose_blight.summarize_runs "model/rose_binary_224_224_s*"
 """
 import argparse
 import glob
