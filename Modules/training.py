@@ -175,14 +175,66 @@ def stratified_group_split(records, groups, ratios, seed):
     return [assignment[g] for g in groups]
 
 
-def build_split(root, ratios, seed, group_gap=0):
+def photo_day(rel):
+    """Return the YYYYMMDD part of the YYYYMMDD_HHMMSS timestamp in a file name, or None if there is none."""
+    m = re.search(r"(\d{8})_\d{6}", rel.rsplit("/", 1)[-1])
+    return m.group(1) if m else None
+
+
+def hold_out_day(records, groups, splits, day):
+    """Move every photo taken on one day to the test split, so the model is tested on a day it never saw.
+
+    A group with at least one photo from that day moves as a whole, so copies never straddle the split.
+
+    Args:
+        records: [(relative path, class index)] as returned by scan_images.
+        groups: group id of every record.
+        splits: split name of every record; must hold only "train" and "val".
+        day: the day to hold out, as YYYYMMDD.
+
+    Returns:
+        New list of split names: "test" for the held-out groups, unchanged for the rest.
+    """
+    held = {g for (rel, _), g in zip(records, groups) if photo_day(rel) == day}
+    if not held:
+        days = sorted({d for rel, _ in records if (d := photo_day(rel))})
+        raise SystemExit(f"--holdout-day {day}: no file name has that date. Days found: {', '.join(days) or 'none'}.")
+    if len(held) == len(set(groups)):
+        raise SystemExit(f"--holdout-day {day}: every image is from that day, nothing is left to train on.")
+    return ["test" if g in held else s for g, s in zip(groups, splits)]
+
+
+def build_split(root, ratios, seed, group_gap=0, holdout_day=None):
+    """Scan the dataset, group copies of the same photo and assign every image to train, val or test.
+
+    Args:
+        root: dataset folder, one subfolder per class.
+        ratios: (train, val, test) shares; they need not sum to 1.
+        seed: seed of the random assignment.
+        group_gap: also group photos taken this many seconds apart or less (0 = off).
+        holdout_day: YYYYMMDD; photos of that day become the test split and the others are divided
+            into train and val in the train:val proportion of ratios. None = random test split.
+
+    Returns:
+        Dict written to split.json: root, classes, settings and one item per image.
+    """
     class_dirs = find_class_dirs(root)
     if len(class_dirs) < 2:
         raise SystemExit(f"Need at least 2 class folders with images under {root}, found {list(class_dirs)}.")
     classes = list(class_dirs)
     records = scan_images(root, class_dirs)
     groups = group_images(root, records, group_gap)
-    splits = stratified_group_split(records, groups, np.array(ratios) / sum(ratios), seed)
+    if holdout_day is None:
+        splits = stratified_group_split(records, groups, np.array(ratios) / sum(ratios), seed)
+    else:
+        # Split only the other days, into train and val; a test share of 0 leaves the test split empty.
+        keep = [i for i, (rel, _) in enumerate(records) if photo_day(rel) != holdout_day]
+        share = np.array([ratios[0], ratios[1], 0.0]) / (ratios[0] + ratios[1])
+        kept = stratified_group_split([records[i] for i in keep], [groups[i] for i in keep], share, seed)
+        splits = ["test"] * len(records)
+        for i, s in zip(keep, kept):
+            splits[i] = s
+        splits = hold_out_day(records, groups, splits, holdout_day)
 
     labels_per_group = defaultdict(set)
     for (_, label), g in zip(records, groups):
@@ -191,7 +243,8 @@ def build_split(root, ratios, seed, group_gap=0):
     items = [{"path": rel, "label": label, "group": g, "split": s}
              for (rel, label), g, s in zip(records, groups, splits)]
     return {"root": root, "classes": classes, "class_folders": class_dirs, "seed": seed,
-            "ratios": list(ratios), "group_gap": group_gap, "num_groups": len(set(groups)),
+            "ratios": list(ratios), "group_gap": group_gap, "holdout_day": holdout_day,
+            "num_groups": len(set(groups)),
             "label_conflict_groups": [[it["path"] for it in items if it["group"] == g] for g in conflicts],
             "items": items}
 
@@ -443,6 +496,10 @@ def main():
     ap.add_argument("--group-gap", type=float, default=0,
                     help="Also keep photos taken this many seconds apart or less in one split, using the "
                          "YYYYMMDD_HHMMSS in the file names (0 = off).")
+    ap.add_argument("--holdout-day", default=None, metavar="YYYYMMDD",
+                    help="Test on every photo taken on this day (date in the file name) and train and validate "
+                         "on the other days, to see how the model copes with a day it never saw. --split-seed "
+                         "then only changes the train/val division.")
     ap.add_argument("--seed", type=int, default=0, help="Seed of the training run.")
     ap.add_argument("--img-size", type=int, default=224)
     ap.add_argument("--batch-size", type=int, default=32)
@@ -479,7 +536,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     # 1) Split.
-    split = build_split(root, args.ratios, args.split_seed, args.group_gap)
+    split = build_split(root, args.ratios, args.split_seed, args.group_gap, args.holdout_day)
     classes = split["classes"]
     write_json(os.path.join(args.out, "split.json"), split)
     print(f"Classes ({len(classes)}): " + ", ".join(f"{c} <- '{d}'" for c, d in split["class_folders"].items()))
