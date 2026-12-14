@@ -1,0 +1,10 @@
+# The prebuilt ONNX Runtime is built for macOS 13.4 and uses a compiler runtime symbol
+# (___isPlatformVersionAtLeast) that the default link line does not provide.
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-arg=-fapple-link-rtlib"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-fapple-link-rtlib"]
+
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.4"
