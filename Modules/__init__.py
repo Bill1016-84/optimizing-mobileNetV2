@@ -4,6 +4,7 @@ Modules (run each with `python -m Modules.<module> --help`):
     resize_images     pre-resize the dataset once (RGBA flattened onto black, optional leaf crop)
     training          grouped train/val/test split, two-stage fine-tuning, one test evaluation
     analyze_failures  per-image predictions with confidence, brightness and sharpness
+    quality_grid      picture grids of the lowest and highest quality scores, to check them by eye
     export_onnx       PyTorch model to ONNX, with a prediction-agreement check
     quantize_int8     post-training INT8 quantization of the ONNX model
     qat               quantization-aware training, then INT8
