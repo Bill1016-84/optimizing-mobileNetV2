@@ -187,6 +187,32 @@ def test_build_split_holdout_day_unknown_or_only_day(tmp_path, tiny_dataset):
         T.build_split(tiny_dataset, (0.7, 0.15, 0.15), 0, holdout_day="20241101")
 
 
+def test_build_split_exclude_train_keeps_the_split_and_drops_only_train_images(tmp_path):
+    root = two_day_dataset(tmp_path)
+    base = T.build_split(root, (0.7, 0.15, 0.15), seed=0)
+    paths = [it["path"] for it in base["items"]]  # exclude every image: val and test must stay as they were
+    split = T.build_split(root, (0.7, 0.15, 0.15), seed=0, exclude_train=set(paths))
+    assert [it["split"] for it in split["items"] if it["split"] != "excluded"] == \
+           [it["split"] for it in base["items"] if it["split"] != "train"]
+    assert {it["split"] for it in split["items"]} <= {"excluded", "val", "test"}
+    assert split["num_excluded_from_train"] == sum(it["split"] == "train" for it in base["items"])
+    one = next(it["path"] for it in base["items"] if it["split"] == "train")
+    part = T.build_split(root, (0.7, 0.15, 0.15), seed=0, exclude_train={one})
+    changed = [(a["path"], a["split"], b["split"]) for a, b in zip(base["items"], part["items"]) if a != b]
+    assert changed == [(one, "train", "excluded")]
+
+
+def test_build_split_exclude_train_rejects_unknown_paths(tmp_path):
+    with pytest.raises(SystemExit, match="not in"):
+        T.build_split(two_day_dataset(tmp_path), (0.7, 0.15, 0.15), 0, exclude_train={"Healthy/nope.png"})
+
+
+def test_read_path_list_skips_blank_and_comment_lines(tmp_path):
+    f = tmp_path / "list.txt"
+    f.write_text("# comment\nHealthy/a.png\n\n  botrytis blight/b.png  \n", encoding="utf-8")
+    assert T.read_path_list(str(f)) == {"Healthy/a.png", "botrytis blight/b.png"}
+
+
 def test_build_split_needs_two_classes(tmp_path):
     touch(str(tmp_path / "Only" / "a.jpg"))
     with pytest.raises(SystemExit):
