@@ -204,7 +204,13 @@ def hold_out_day(records, groups, splits, day):
     return ["test" if g in held else s for g, s in zip(groups, splits)]
 
 
-def build_split(root, ratios, seed, group_gap=0, holdout_day=None):
+def read_path_list(path):
+    """Read a text file with one relative image path per line (blank lines and '#' lines are skipped)."""
+    with open(path, encoding="utf-8") as f:
+        return {line.strip() for line in f if line.strip() and not line.startswith("#")}
+
+
+def build_split(root, ratios, seed, group_gap=0, holdout_day=None, exclude_train=None):
     """Scan the dataset, group copies of the same photo and assign every image to train, val or test.
 
     Args:
@@ -214,6 +220,9 @@ def build_split(root, ratios, seed, group_gap=0, holdout_day=None):
         group_gap: also group photos taken this many seconds apart or less (0 = off).
         holdout_day: YYYYMMDD; photos of that day become the test split and the others are divided
             into train and val in the train:val proportion of ratios. None = random test split.
+        exclude_train: set of relative image paths to leave out of training. The split itself is made
+            first and is the same as without this option; an excluded image that landed in train gets the
+            split name "excluded" (not used by any loader), one in val or test stays where it is.
 
     Returns:
         Dict written to split.json: root, classes, settings and one item per image.
@@ -235,6 +244,12 @@ def build_split(root, ratios, seed, group_gap=0, holdout_day=None):
         for i, s in zip(keep, kept):
             splits[i] = s
         splits = hold_out_day(records, groups, splits, holdout_day)
+    if exclude_train:
+        unknown = exclude_train - {rel for rel, _ in records}
+        if unknown:
+            raise SystemExit(f"--exclude-train: {len(unknown)} paths are not in {root}, e.g. {sorted(unknown)[0]}")
+        splits = ["excluded" if s == "train" and rel in exclude_train else s
+                  for (rel, _), s in zip(records, splits)]
 
     labels_per_group = defaultdict(set)
     for (_, label), g in zip(records, groups):
@@ -244,7 +259,7 @@ def build_split(root, ratios, seed, group_gap=0, holdout_day=None):
              for (rel, label), g, s in zip(records, groups, splits)]
     return {"root": root, "classes": classes, "class_folders": class_dirs, "seed": seed,
             "ratios": list(ratios), "group_gap": group_gap, "holdout_day": holdout_day,
-            "num_groups": len(set(groups)),
+            "num_excluded_from_train": splits.count("excluded"), "num_groups": len(set(groups)),
             "label_conflict_groups": [[it["path"] for it in items if it["group"] == g] for g in conflicts],
             "items": items}
 
@@ -500,6 +515,9 @@ def main():
                     help="Test on every photo taken on this day (date in the file name) and train and validate "
                          "on the other days, to see how the model copes with a day it never saw. --split-seed "
                          "then only changes the train/val division.")
+    ap.add_argument("--exclude-train", default=None, metavar="LIST.txt",
+                    help="Text file with one relative image path per line; those images are left out of "
+                         "training only. The split is unchanged, so val and test are the same as without it.")
     ap.add_argument("--seed", type=int, default=0, help="Seed of the training run.")
     ap.add_argument("--img-size", type=int, default=224)
     ap.add_argument("--batch-size", type=int, default=32)
@@ -536,7 +554,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     # 1) Split.
-    split = build_split(root, args.ratios, args.split_seed, args.group_gap, args.holdout_day)
+    exclude = read_path_list(args.exclude_train) if args.exclude_train else None
+    split = build_split(root, args.ratios, args.split_seed, args.group_gap, args.holdout_day, exclude)
     classes = split["classes"]
     write_json(os.path.join(args.out, "split.json"), split)
     print(f"Classes ({len(classes)}): " + ", ".join(f"{c} <- '{d}'" for c, d in split["class_folders"].items()))
