@@ -10,6 +10,7 @@ Modules (run each with `python -m Modules.<module> --help`):
     qat               quantization-aware training, then INT8
     benchmark         file size, parameters, memory and CPU latency
     summarize_runs    mean, std and range of test metrics over several runs
+    simulate_limits   time an ONNX model under simulated phone limits (one core, CPU cap, memory cap; Windows)
 
 This file is deliberately empty of imports: qat.py must set an environment variable before PyTorch loads.
 """

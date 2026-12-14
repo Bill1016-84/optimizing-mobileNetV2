@@ -6,7 +6,7 @@ import pytest
 import Modules
 
 MODULES = ["training", "resize_images", "analyze_failures", "benchmark", "export_onnx", "quantize_int8", "qat",
-           "summarize_runs", "quality_grid"]
+           "summarize_runs", "quality_grid", "simulate_limits"]
 
 
 def test_package_has_a_version_and_docstring():
