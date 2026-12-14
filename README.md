@@ -31,6 +31,7 @@ measures what each step costs:
 | `Modules/qat.py` | Quantization-aware training, then INT8 |
 | `Modules/benchmark.py` | File size, parameters, memory and CPU latency |
 | `Modules/summarize_runs.py` | Mean, standard deviation and range of test metrics over several runs |
+| `Modules/simulate_limits.py` | Time an ONNX model under simulated phone limits: one pinned core, a CPU cap, a memory cap (Windows only; needs the `rust/` build) |
 | `rust/` | `rose-infer`: runs the exported ONNX models from Rust (predict, evaluate, benchmark) |
 | `Test/` | Unit tests, one `test_*.py` per module (`pytest`), run on tiny synthetic data |
 | `OPTIMIZATION_LOG.md` | What each optimization step changed, measured over 5 splits |
@@ -221,6 +222,18 @@ rust/target/release/rose-infer bench --model model/exp/final_160/p0/model_qat_in
 `cargo test --release` runs its unit tests. It gives the same predictions as Python on every INT8 model checked
 and the same forward-pass time; what it saves is process memory and the Python installation (Addendum 5 of
 `OPTIMIZATION_LOG.md`).
+
+## Simulating a slower device (Windows)
+
+`Modules.simulate_limits` times a model with `rose-infer bench` inside a Windows Job Object that pins it to one
+logical core, caps that core's CPU time and caps memory. It approximates a slower device; it is not a phone
+measurement. Only the mean over many back-to-back runs is meaningful under a CPU cap (the cap pauses the process,
+which shows up in the median, p95 and max).
+
+```bash
+python -m Modules.simulate_limits --model model/final_160_p0/model_qat_int8.onnx \
+    --image data/rose_binary_160/Healthy/leaf1.png --cpu-percent 25 --memory-mb 128 --out model/benchmarks_limits.csv
+```
 
 ## Notes
 
