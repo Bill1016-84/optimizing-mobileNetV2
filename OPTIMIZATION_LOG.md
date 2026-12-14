@@ -496,3 +496,277 @@ columns above.
   and it is not comparable with CUDA figures.
 - Inference cost (file size, latency, added memory) is in the first part of this addendum; only ONNX export, INT8 and the input
   size change it.
+
+---
+
+## Addendum 4: day-held-out check (test on a day the model never saw)
+
+Recorded: 2026-12-13 18:02 EST. Commit 38f1ae1 plus the uncommitted `--holdout-day` change to
+`Modules/training.py` on branch `day-holdout-and-rust`.
+
+This is an evaluation, not an optimization: nothing about the model changes. All photos come from two days,
+1 Nov 2024 (301 images: 155 blight, 146 healthy) and 10 Nov 2024 (1424 images: 403 blight, 1021 healthy).
+The usual split mixes both days, so a test photo usually has same-day photos in training. `--holdout-day`
+puts every photo of one day in the test split and divides the other day into train and val (same grouping,
+train:val = 0.70:0.15). `--split-seed` then only changes the train/val division; the test set is the same in
+all 5 runs.
+
+```bash
+# K = 0..4, DAY = 20241110 (name holdout_1110_160) or 20241101 (name holdout_1101_160)
+python -m Modules.training --data data/rose_binary_160 --img-size 160 --group-gap 2 \
+    --unfreeze-from 0 --lr-ft-backbone 1e-4 --class-weights --tune-bias \
+    --holdout-day DAY --split-seed K --out model/exp/<name>/pK
+```
+
+The setting is the final 160 px setting; the baseline is `model/exp/final_160` (mixed days, same setting).
+All rows: fp32 PyTorch model on the test split, mean +- sample std over `--split-seed 0..4`, device `mps`.
+
+| | Mixed days (baseline) | Train 1 Nov, test 10 Nov | Train 10 Nov, test 1 Nov |
+|---|---|---|---|
+| Train / val / test images (split 0) | 1207 / 259 / 259 | 249 / 52 / 1424 | 1173 / 251 / 301 |
+| Macro-F1 | 0.814 +- 0.030 | 0.620 +- 0.023 | 0.731 +- 0.069 |
+| Accuracy | 0.838 +- 0.026 | 0.699 +- 0.059 | 0.746 +- 0.058 |
+| Blight recall | 0.742 +- 0.048 | 0.462 +- 0.175 | 0.885 +- 0.174 |
+| Blight precision | 0.754 +- 0.045 | 0.506 +- 0.098 | 0.717 +- 0.081 |
+| Healthy recall | 0.884 +- 0.024 | 0.793 +- 0.147 | 0.599 +- 0.193 |
+| Training time | 39.2 s | 7.9 s | 39.7 s |
+| Epochs | 18.6 | 12.8 | 19.4 |
+| Seconds per epoch | 2.11 | 0.62 | 2.05 |
+| Process peak memory | 780 MB | 706 MB | 734 MB |
+| GPU memory (MPS, upper bound) | 2485 MB | 2501 MB | 3119 MB |
+| Deployed model (size, latency, memory) | see Addendum 3 | not measured | not measured |
+
+The fair comparison is with the same day's photos in the mixed-day test splits (the baseline's test
+predictions, grouped by the date in the file name):
+
+| Test photos from | Mixed days: Macro-F1 / blight recall | That day held out: Macro-F1 / blight recall | Paired Macro-F1 difference |
+|---|---|---|---|
+| 1 Nov (32 to 57 per mixed split) | 0.973 +- 0.038 / 0.974 | 0.731 +- 0.069 / 0.885 | -0.242, held-out better on 0 of 5 |
+| 10 Nov (202 to 226 per mixed split) | 0.769 +- 0.046 / 0.666 | 0.620 +- 0.023 / 0.462 | -0.149, held-out better on 0 of 5 |
+
+Against the whole mixed test split the paired difference is -0.194 (0 of 5) for 10 Nov held out and -0.083
+(1 of 5) for 1 Nov held out.
+
+Per split, Macro-F1: 10 Nov held out 0.649, 0.635, 0.603, 0.592, 0.621; 1 Nov held out 0.713, 0.730, 0.755,
+0.634, 0.823. Blight recall: 0.457, 0.342, 0.749, 0.459, 0.300 and 0.574, 0.974, 0.968, 0.961, 0.948.
+
+Verdict: not an optimization, nothing to adopt. The check shows a large drop on an unseen day in both
+directions, so the mixed-day numbers in this log overstate how the model would do on new photos.
+
+See Addendum 6 before quoting this: one direction turned out to be a data-size effect and the other mostly
+a threshold effect.
+
+What the numbers say:
+
+- **The mixed split is much easier for 1 Nov photos** (0.973) than for 10 Nov photos (0.769). When 1 Nov is
+  never seen in training the same photos score 0.731.
+- **The error type flips with the direction.** Trained on 10 Nov, the model calls many healthy 1 Nov leaves
+  blight (healthy recall 0.599). Trained on 1 Nov, it misses most 10 Nov blight (recall 0.462).
+- **Blight recall is unstable across runs** (std 0.17 in both directions) although the test set is fixed, so
+  the decision threshold does not transfer between days.
+
+Limits:
+
+- Two days only, so "day" cannot be separated from what else differed between them. The class balance
+  differs (51% blight on 1 Nov, 28% on 10 Nov), which by itself shifts the best threshold.
+- Train 1 Nov, test 10 Nov also has 5 times less training data (249 images) than the baseline, so that
+  column mixes the day effect with a data-size effect. No size-matched control was run. Train 10 Nov, test
+  1 Nov has about the same training size as the baseline (1173 against 1207) and is the cleaner direction.
+- The test set is identical in the 5 runs of a column; the std covers only the train/val division and is
+  not a spread over test sets. The pairing by split seed is therefore loose: seed K means a different
+  thing in the baseline (it also picks the test photos).
+- `--seed` (training seed) was 0 in every run, as in the baseline.
+- With 1 Nov as training data, validation has about 52 images; the score shift tuned on it was 0 in all 5
+  runs. With 10 Nov as training data the shifts were 0, 0.3, -0.2, 0, 0.4, and Macro-F1 before the shift was
+  0.745 +- 0.092 (after: 0.731 +- 0.069).
+- The per-day breakdown of the baseline was computed from the `test_predictions.csv` files written by
+  `python -m Modules.analyze_failures --model model/exp/final_160/pK`; the short script that groups those
+  rows by date is not in the repository.
+- ONNX export, INT8 and QAT were not run on the held-out models.
+
+---
+
+## Addendum 5: Rust inference runtime (`rust/`, crate `rose-infer`)
+
+Recorded: 2026-12-13 18:02 EST. Commit 38f1ae1 plus the uncommitted `rust/` folder on branch
+`day-holdout-and-rust`.
+
+The exported ONNX files are unchanged. What changes is the program that runs them: a Rust executable using
+the `ort` crate 2.0.0-rc.15 (ONNX Runtime 1.31, linked into the executable) instead of Python with
+onnxruntime 1.32. Preprocessing is re-implemented in Rust to follow Pillow's resize exactly. No training is
+involved, so training time and training memory do not apply.
+
+```bash
+cd rust && cargo build --release && cd ..
+# accuracy of the INT8 files, K = 0..4, for model/exp/final_160 (160 px) and model/exp/uf0_lr1e4_cw (224 px)
+rust/target/release/rose-infer eval --model model/exp/final_160/pK/model_qat_int8.onnx
+rust/target/release/rose-infer eval --model model/exp/final_160/pK/model_int8.onnx
+# speed and memory, split 0 model, defaults: 1 CPU thread, 10 warm-up and 100 timed runs
+rust/target/release/rose-infer bench --model model/exp/final_160/p0/model_qat_int8.onnx \
+    --image data/rose_binary_160/Healthy/no_bg_IMG_20241110_191133.png --out model/benchmarks_rust.csv
+python -m Modules.benchmark --model model/exp/final_160/p0/model_qat_int8.onnx
+```
+
+### Accuracy
+
+The Rust program gives the same confusion matrix as the recorded Python result (`test_int8.json`,
+`test_qat_int8.json`) on all 20 INT8 files checked: PTQ and QAT, splits 0 to 4, 160 px and 224 px. On the
+split 0, 160 px models the per-image scores differ from Python onnxruntime by at most 5e-7 (fp32, PTQ INT8
+and QAT INT8; 259 test images each), which is the precision of the CSV. The INT8 metrics of Addendum 3
+therefore hold unchanged for the Rust runtime (QAT 160 px: Macro-F1 0.821, blight recall 0.768).
+
+### Speed and memory (split 0 model, QAT INT8, 160 px, Apple M5 Pro, 1 CPU thread)
+
+| | Python (onnxruntime 1.32) | Rust (`rose-infer`) |
+|---|---|---|
+| Forward pass, median | 1.37 ms | 1.37 ms |
+| File to class, 160 px PNG, median | 1.69 ms | 1.80 ms |
+| Start one process and classify one image, median | 71.3 ms | 22.9 ms |
+| Peak memory of the whole process | 71 MB | 38 MB |
+
+The Python start-up time and peak memory are from a script that imports only onnxruntime, numpy and Pillow.
+With PyTorch imported, as in `Modules.benchmark` and `eval_transform`, the Python process peaks at 350 MB and
+takes 913.1 ms to start and classify one image.
+
+Forward-pass latency is one forward pass on the development machine with a prepared input, without image
+loading or preprocessing; "file to class" includes them. The 224 px and fp32 models, p95 latency, added
+memory, the Rust per-step times and the raw 1080 px image were also measured and show the same pattern;
+those numbers are in `model/benchmarks.csv` and `model/benchmarks_rust.csv` (not in git). The Python
+per-step times were not saved.
+
+Paired per-split result: identical predictions on every split, so the accuracy difference is 0 on 5 of 5
+splits, for PTQ and QAT at both sizes.
+
+Verdict: adopted as an alternative runtime for deployment. It is not faster: the forward pass is the same
+library and takes the same time, and the Rust preprocessing is slower than Pillow (0.36 against 0.18 ms).
+What it buys is a smaller process (38 MB peak against 71 MB for a minimal Python script) and a single
+executable with no Python installation.
+
+Limits:
+
+- Measured on the Mac only, not on a phone or an ARM board. Latency and memory are from the split 0 model.
+- The Python "file to class" times, the 71 MB minimal-Python peak, the Python start-up times and the
+  per-image score comparison come from short scripts that are not in the repository. Peak memory is `maximum resident set size` from
+  `/usr/bin/time -l`.
+- Start-up time: each command was started 11 times as a new process, the first start dropped (it warms
+  the file cache), median of the other 10. Ranges: Rust 22.5 to 23.9 ms, minimal Python 70.3 to 72.4 ms,
+  Python with PyTorch 904.9 to 938.9 ms; the Python interpreter alone (`python -c pass`) takes 10.0 ms.
+  The time includes starting the process that launches the command, the same for every program. Measured
+  at 18:20 EST, after the rest of the table. A first start after boot was not measured.
+- The Rust resize is plain scalar code written to match Pillow bit for bit; it was not optimized, and it
+  resizes the full enlarged image although only the centre crop is used.
+- By default the `ort` crate lets ONNX Runtime pick an accelerator, which on macOS is CoreML. The first
+  evaluation ran that way and flipped 1 to 2 of 259 predictions; `rose-infer` now forces the CPU provider,
+  and all numbers above are from the CPU.
+- ONNX Runtime versions differ (1.31 in Rust, 1.32 in Python); Python onnxruntime 1.31.1 gave the same
+  scores as 1.32.0 on the three split 0 models.
+- Input identity with Python was verified exactly (all 76800 values) on one 160 px image; for the other
+  images it follows from the matching scores. The raw-image path (alpha flattening and Lanczos resize in
+  Rust) gave the same printed class and probability as the pre-resized PNG on 15 of 15 images tried.
+- Windows and Linux builds were not tried.
+
+---
+
+## Addendum 6: what the day-held-out drop is made of (three diagnostics)
+
+Recorded: 2026-12-13 18:45 EST. Commit 38f1ae1 plus the uncommitted changes on branch
+`day-holdout-and-rust`; same code as Addendum 4. Evaluation only, no change to the model. It corrects the
+reading of Addendum 4: the two directions drop for different reasons, and neither is simply "another day".
+
+### 1. Size-matched control for "train 1 Nov, test 10 Nov"
+
+Trains on about 301 photos of 10 Nov (the amount 1 Nov provides) and tests on the other 10 Nov photos, so
+the test day is seen in training and only the amount of data is as in the held-out run.
+
+```bash
+# data/rose_binary_160_day1110: a folder with only the 10 Nov files of data/rose_binary_160 (links or copies)
+python -m Modules.training --data data/rose_binary_160_day1110 --img-size 160 --group-gap 2 \
+    --unfreeze-from 0 --lr-ft-backbone 1e-4 --class-weights --tune-bias \
+    --ratios 0.175 0.0365 0.7885 --split-seed K --out model/exp/ctrl_1110_small_160/pK
+```
+
+Mean +- sample std over `--split-seed 0..4`, fp32 PyTorch model, device `mps`:
+
+| | Train 1 Nov, test 10 Nov (Addendum 4) | Control: train 10 Nov (small), test 10 Nov |
+|---|---|---|
+| Train / val / test images | 249 / 52 / 1424 | 250 / 51 / 1123 |
+| Blight images in train | 128 | 71 |
+| Macro-F1 | 0.620 +- 0.023 | 0.630 +- 0.017 |
+| Accuracy | 0.699 +- 0.059 | 0.694 +- 0.024 |
+| Blight recall | 0.462 +- 0.175 | 0.516 +- 0.141 |
+| Blight precision | 0.506 +- 0.098 | 0.470 +- 0.032 |
+| Healthy recall | 0.793 +- 0.147 | 0.764 +- 0.086 |
+| ROC AUC (blight against healthy) | 0.692 +- 0.024 | 0.708 +- 0.022 |
+| Training time | 7.9 s | 6.7 s |
+| Epochs | 12.8 | 11.0 |
+| Seconds per epoch | 0.62 | 0.61 |
+| Process peak memory | 706 MB | 777 MB |
+| GPU memory (MPS, upper bound) | 2501 MB | 3125 MB |
+| Deployed model | not measured | not measured |
+
+Paired per split (held-out minus control): Macro-F1 -0.010, held-out better on 2 of 5.
+
+Verdict: the drop in this direction is a data-size effect, not a day effect. A model trained on 301 photos
+of the same day does no better on 10 Nov than one trained on 301 photos of the other day.
+
+### 2. Threshold-free scores
+
+ROC AUC of the blight score on the test split, and the best Macro-F1 any single threshold could reach on
+that test split (an upper bound: the threshold is picked on the test data). Mean +- sample std over 5 runs.
+
+| Test photos | ROC AUC | Macro-F1 as trained | Macro-F1 with the best threshold |
+|---|---|---|---|
+| Mixed days, all | 0.901 +- 0.025 | 0.814 | 0.836 +- 0.023 |
+| Mixed days, 1 Nov photos only | 0.985 +- 0.024 | 0.973 | 0.979 +- 0.029 |
+| Mixed days, 10 Nov photos only | 0.864 +- 0.042 | 0.769 | 0.794 +- 0.035 |
+| Train 10 Nov, test 1 Nov | 0.922 +- 0.086 | 0.731 | 0.896 +- 0.096 |
+| Train 1 Nov, test 10 Nov | 0.692 +- 0.024 | 0.620 | 0.642 +- 0.019 |
+
+Per split AUC, train 10 Nov, test 1 Nov: 0.769, 0.968, 0.962, 0.948, 0.964 (split 0 is the outlier).
+
+Verdict: for "train 10 Nov, test 1 Nov" most of the drop is the decision threshold. The model still ranks
+1 Nov leaves well (AUC 0.92, above the mixed-day 0.90), but the threshold tuned on 10 Nov is wrong for
+1 Nov; with the right threshold Macro-F1 would be up to 0.896 instead of 0.731. A real gap to the same-day
+figure remains (AUC 0.922 against 0.985).
+
+### 3. What differs between the two days
+
+Simple statistics of the 224 px images, colour taken over the leaf pixels only. "Separation" is the AUC of
+one number for telling two groups apart, folded so that 0.5 means no difference and 1 means perfect.
+
+| Statistic | Healthy: 1 Nov / 10 Nov | Blight: 1 Nov / 10 Nov | Separates the days (healthy) | Separates the classes on 1 Nov | Separates the classes on 10 Nov |
+|---|---|---|---|---|---|
+| Share of the frame that is leaf | 0.304 / 0.220 | 0.242 / 0.231 | 0.75 | 0.67 | 0.54 |
+| Leaf brightness | 73.3 / 74.3 | 72.9 / 72.6 | 0.52 | 0.53 | 0.55 |
+| Leaf sharpness | 248 / 326 | 273 / 352 | 0.63 | 0.52 | 0.55 |
+| Green share of the colour | 0.484 / 0.439 | 0.425 / 0.438 | 0.82 | 0.85 | 0.50 |
+| Saturation | 0.727 / 0.584 | 0.638 / 0.599 | 0.84 | 0.71 | 0.55 |
+| Blue | 22.2 / 35.1 | 28.9 / 33.0 | 0.83 | 0.70 | 0.56 |
+
+- On 1 Nov the classes differ in plain colour: one number (green share) separates blight from healthy with
+  AUC 0.85. On 10 Nov no simple statistic separates them (all 0.50 to 0.56). This fits 1 Nov being easy
+  (0.973) and 10 Nov hard (0.769) inside the mixed split.
+- Healthy leaves look different on the two days (more saturated, greener, less blue and larger in the frame
+  on 1 Nov); blight leaves differ less. Leaf brightness is the same on both days.
+
+### Reading Addendum 4 again
+
+- Train 1 Nov, test 10 Nov (0.620): explained by the small training set. 10 Nov is the hard day, and 301
+  photos are not enough for it whichever day they come from.
+- Train 10 Nov, test 1 Nov (0.731): mostly a threshold that does not transfer, plus a smaller real gap.
+- The mixed-day figures are still optimistic for a new day, but the evidence is one direction and mainly a
+  calibration problem, not the "large drop in both directions" stated in Addendum 4.
+
+Limits:
+
+- The control keeps the natural class mix of 10 Nov, so it has fewer blight training images (71) than the
+  1 Nov run (128). That makes the control harder, not easier, so the conclusion "no worse across days" is
+  not weakened by it, but the two are not matched on class counts. No control with equal class counts was run.
+- The control's test set (1123 photos) is a subset of the held-out run's (1424) and changes with the seed.
+- The best-threshold Macro-F1 uses the test labels to choose the threshold; it is a ceiling, not a result.
+  Whether a threshold tuned on a few labelled photos of the new day reaches it was not tested.
+- Still two days only. The times in the 1 Nov file names are 09 to 13 h and in the 10 Nov names 01 to 03 h
+  and 19 to 20 h; whether these are capture times is not known, so nothing is concluded about lighting.
+- The AUC and image-statistics scripts are not in the repository. The control dataset folder was made with
+  symbolic links on macOS.
+- `--seed` was 0 in every run. ONNX export and INT8 were not run on these models.

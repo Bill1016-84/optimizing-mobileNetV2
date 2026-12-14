@@ -148,6 +148,45 @@ def test_build_split_is_reproducible(tiny_dataset):
     assert T.build_split(tiny_dataset, ratios, 5)["items"] == T.build_split(tiny_dataset, ratios, 5)["items"]
 
 
+def two_day_dataset(root):
+    """Two classes with 6 photos each on 1 Nov and 3 each on 10 Nov, every file with different bytes."""
+    value = 0
+    for folder in ("Healthy", "botrytis blight"):
+        for day, count in (("20241101", 6), ("20241110", 3)):
+            for i in range(count):
+                value += 1
+                touch(str(root / folder / f"IMG_{day}_10{i:02d}00.png"), value)
+    return str(root)
+
+
+def test_photo_day():
+    assert T.photo_day("Healthy/no_bg_IMG_20241110_205204.png") == "20241110"
+    assert T.photo_day("Healthy/leaf.png") is None
+
+
+def test_build_split_holdout_day_tests_on_that_day_only(tmp_path):
+    split = T.build_split(two_day_dataset(tmp_path), (0.7, 0.15, 0.15), seed=0, holdout_day="20241110")
+    assert split["holdout_day"] == "20241110"
+    for it in split["items"]:
+        assert (it["split"] == "test") == ("20241110" in it["path"])
+    assert {it["split"] for it in split["items"]} == set(T.SPLITS)  # the other day still gives train and val
+
+
+def test_build_split_holdout_day_moves_copies_with_their_group(tmp_path):
+    root = two_day_dataset(tmp_path)
+    # Same bytes as a held-out photo, stored under a 1 Nov name: it must follow that photo into test.
+    shutil.copy(tmp_path / "Healthy" / "IMG_20241110_100000.png", tmp_path / "Healthy" / "IMG_20241101_235959.png")
+    split = T.build_split(root, (0.7, 0.15, 0.15), seed=0, holdout_day="20241110")
+    assert {it["split"] for it in split["items"] if it["path"].endswith("20241101_235959.png")} == {"test"}
+
+
+def test_build_split_holdout_day_unknown_or_only_day(tmp_path, tiny_dataset):
+    with pytest.raises(SystemExit, match="20241101, 20241110"):
+        T.build_split(two_day_dataset(tmp_path), (0.7, 0.15, 0.15), 0, holdout_day="20250101")
+    with pytest.raises(SystemExit, match="nothing is left"):
+        T.build_split(tiny_dataset, (0.7, 0.15, 0.15), 0, holdout_day="20241101")
+
+
 def test_build_split_needs_two_classes(tmp_path):
     touch(str(tmp_path / "Only" / "a.jpg"))
     with pytest.raises(SystemExit):

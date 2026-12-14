@@ -58,3 +58,37 @@ def test_main_writes_predictions_csv(run_copy, monkeypatch, capsys):
     assert {"path", "true", "pred", "correct", "confidence", "brightness", "sharpness"} <= set(rows[0])
     out = capsys.readouterr().out
     assert "correct" in out and "Mean brightness" in out and "Mean sharpness" in out
+
+
+def leaf_on_black(path, side, value=120):
+    """Save a 64x64 black image with a centred square 'leaf' of the given side and a 4-pixel checker texture."""
+    gray = np.zeros((64, 64), dtype=np.uint8)
+    lo = (64 - side) // 2
+    texture = (np.indices((side, side)).sum(axis=0) // 4 % 2 * 40).astype(np.uint8)
+    gray[lo:lo + side, lo:lo + side] = value + texture
+    Image.fromarray(gray, "L").convert("RGB").save(path)
+
+
+def test_leaf_stats_do_not_depend_on_leaf_size(tmp_path):
+    leaf_on_black(tmp_path / "small.png", 16)
+    leaf_on_black(tmp_path / "large.png", 48)
+    small_whole = A.image_stats(str(tmp_path / "small.png"), 64)
+    large_whole = A.image_stats(str(tmp_path / "large.png"), 64)
+    small = A.leaf_stats(str(tmp_path / "small.png"), 64)
+    large = A.leaf_stats(str(tmp_path / "large.png"), 64)
+    assert small[0] == pytest.approx(16 * 16 / 64 ** 2) and large[0] == pytest.approx(48 * 48 / 64 ** 2)
+    assert large_whole[0] > 5 * small_whole[0]  # whole-image brightness follows the leaf size ...
+    assert small[1] == pytest.approx(large[1], rel=0.05)  # ... leaf brightness does not
+    assert small[2] == pytest.approx(large[2], rel=0.35)  # same texture, similar leaf sharpness
+
+
+def test_leaf_stats_ignore_the_outline_and_handle_empty_images(tmp_path):
+    flat = np.zeros((64, 64), dtype=np.uint8)
+    flat[16:48, 16:48] = 200  # untextured leaf: the only edges are its outline
+    Image.fromarray(flat, "L").convert("RGB").save(tmp_path / "flat.png")
+    assert A.image_stats(str(tmp_path / "flat.png"), 64)[1] > 100
+    assert A.leaf_stats(str(tmp_path / "flat.png"), 64)[2] == pytest.approx(0, abs=1e-6)
+
+    Image.new("RGB", (64, 64), (0, 0, 0)).save(tmp_path / "black.png")
+    fraction, brightness, sharpness = A.leaf_stats(str(tmp_path / "black.png"), 64)
+    assert fraction == 0 and np.isnan(brightness) and np.isnan(sharpness)

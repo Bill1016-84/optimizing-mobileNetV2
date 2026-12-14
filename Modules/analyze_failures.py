@@ -1,5 +1,8 @@
 """List which images a trained model gets wrong, with confidence, brightness and sharpness.
 
+Brightness and sharpness are given twice: over the whole image, and over the leaf pixels only (leaf_*
+columns), because on a black background the whole-image values mostly follow the size of the leaf.
+
 Loads best.pt and split.json from a model folder written by training.py, predicts every image of one split
 (default: test) and writes <split>_predictions.csv into that folder. Prints the mistakes, most confident first.
 
@@ -59,6 +62,40 @@ def image_stats(path, size):
     return gray.mean(), lap.var()
 
 
+def leaf_stats(path, size, threshold=12, border=2):
+    """Measure brightness and sharpness on the leaf pixels only, ignoring the black background.
+
+    The whole-image measures of image_stats mostly follow how much of the frame the leaf fills: a small leaf
+    gives a dark image with few edges whatever the lighting or focus. Here the leaf is every pixel whose
+    brightest colour channel is above a threshold, and sharpness skips a band along the leaf outline, where
+    the step from leaf to black background would otherwise dominate.
+
+    Args:
+        path: image file path (leaf on a black background).
+        size: side length to resize to before measuring.
+        threshold: a pixel is leaf if its largest RGB value (0-255) is above this.
+        border: width in pixels of the outline band left out of the sharpness.
+
+    Returns:
+        (leaf_fraction, leaf_brightness, leaf_sharpness): share of the frame that is leaf (0-1); mean gray
+        level of the leaf pixels; variance of the Laplacian inside the leaf. The last two are nan when there
+        are no such pixels.
+    """
+    with Image.open(path) as img:
+        rgb = img.convert("RGB").resize((size, size))
+        gray = np.asarray(rgb.convert("L"), dtype=np.float64)
+        mask = np.asarray(rgb).max(axis=2) > threshold
+    lap = gray[:-2, 1:-1] + gray[2:, 1:-1] + gray[1:-1, :-2] + gray[1:-1, 2:] - 4 * gray[1:-1, 1:-1]
+    inner = mask
+    for _ in range(border + 1):  # +1: the Laplacian itself reaches one pixel to each side
+        padded = np.pad(inner, 1)  # outside the frame counts as background
+        inner = (padded[1:-1, 1:-1] & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:])
+    inner = inner[1:-1, 1:-1]
+    brightness = gray[mask].mean() if mask.any() else float("nan")
+    sharpness = lap[inner].var() if inner.any() else float("nan")
+    return float(mask.mean()), float(brightness), float(sharpness)
+
+
 def mean_of(rows, name):
     """Mean of one column over a list of row dicts.
 
@@ -69,7 +106,7 @@ def mean_of(rows, name):
     Returns:
         The mean, or nan if rows is empty.
     """
-    return float(np.mean([r[name] for r in rows])) if rows else float("nan")
+    return float(np.nanmean([r[name] for r in rows])) if rows else float("nan")
 
 
 def main():
@@ -92,10 +129,14 @@ def main():
 
     rows = []
     for it, pred, conf in zip(items, preds, confs):
-        brightness, sharpness = image_stats(os.path.join(split["root"], it["path"]), size)
+        path = os.path.join(split["root"], it["path"])
+        brightness, sharpness = image_stats(path, size)
+        leaf_fraction, leaf_brightness, leaf_sharpness = leaf_stats(path, size)
         rows.append({"path": it["path"], "true": classes[it["label"]], "pred": classes[pred],
                      "correct": it["label"] == pred, "confidence": round(conf, 4),
-                     "brightness": round(brightness, 1), "sharpness": round(sharpness, 1)})
+                     "brightness": round(brightness, 1), "sharpness": round(sharpness, 1),
+                     "leaf_fraction": round(leaf_fraction, 3), "leaf_brightness": round(leaf_brightness, 1),
+                     "leaf_sharpness": round(leaf_sharpness, 1)})
 
     out = os.path.join(args.model, f"{args.split}_predictions.csv")
     with open(out, "w", newline="", encoding="utf-8") as f:
@@ -109,8 +150,8 @@ def main():
         print(f"  {r['true']} -> {r['pred']}  conf {r['confidence']:.2f}  bright {r['brightness']:.0f}  "
               f"sharp {r['sharpness']:.0f}  {r['path']}")
     right = [r for r in rows if r["correct"]]
-    for name in ("brightness", "sharpness"):
-        print(f"Mean {name}: correct {mean_of(right, name):.1f}, wrong {mean_of(wrong, name):.1f}")
+    for name in ("brightness", "sharpness", "leaf_fraction", "leaf_brightness", "leaf_sharpness"):
+        print(f"Mean {name}: correct {mean_of(right, name):.3g}, wrong {mean_of(wrong, name):.3g}")
 
 
 if __name__ == "__main__":

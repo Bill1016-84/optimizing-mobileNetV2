@@ -1,0 +1,18 @@
+[package]
+name = "rose-infer"
+version = "0.1.0"
+edition = "2021"
+description = "Run the exported rose leaf ONNX models from Rust: predict, evaluate a split, benchmark."
+publish = false
+
+[dependencies]
+# ONNX Runtime bindings. The build downloads a prebuilt ONNX Runtime and links it into the executable.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-31"] }
+# Decoding only; resizing is done in preprocess.rs so it matches Pillow.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde_json = "1"
+memory-stats = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
