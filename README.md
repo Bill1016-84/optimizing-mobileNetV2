@@ -25,17 +25,20 @@ measures what each step costs:
 | `Modules/resize_images.py` | Pre-resize the dataset once (RGBA flattened onto black, optional leaf crop) |
 | `Modules/training.py` | Grouped split, two-stage fine-tuning, one test evaluation |
 | `Modules/analyze_failures.py` | Per-image predictions with confidence, brightness and sharpness |
+| `Modules/quality_grid.py` | Picture grids of the lowest and highest quality scores, to check them by eye |
 | `Modules/export_onnx.py` | PyTorch model to ONNX, with a prediction-agreement check |
 | `Modules/quantize_int8.py` | Post-training INT8 quantization of the ONNX model |
 | `Modules/qat.py` | Quantization-aware training, then INT8 |
 | `Modules/benchmark.py` | File size, parameters, memory and CPU latency |
 | `Modules/summarize_runs.py` | Mean, standard deviation and range of test metrics over several runs |
+| `rust/` | `rose-infer`: runs the exported ONNX models from Rust (predict, evaluate, benchmark) |
 | `Test/` | Unit tests, one `test_*.py` per module (`pytest`), run on tiny synthetic data |
 | `OPTIMIZATION_LOG.md` | What each optimization step changed, measured over 5 splits |
 | `data/` | Datasets, one subfolder per class (not in git) |
 | `model/` | Trained models and benchmark results (not in git) |
 
-Everything runs with Python on macOS and Windows; there are no shell scripts. Every module has a command line:
+The Python code runs on macOS and Windows; there are no shell scripts. The optional Rust runtime needs a Rust
+toolchain and was built on macOS only. Every module has a command line:
 run it from the repository root with `python -m Modules.<module> --help`.
 
 ## Installation
@@ -173,6 +176,9 @@ so the test images differ from the 4-class run.
 
 - `--group-gap N`: keep photos taken N seconds apart or less in one split.
 - `--class-weights`: weight the loss by inverse class frequency.
+- `--holdout-day YYYYMMDD`: test on every photo taken on that day (date in the file name) and train and
+  validate on the other days. Shows how the model copes with a day it never saw; see Addendum 4 of
+  `OPTIMIZATION_LOG.md`.
 - `--tune-bias`: after training, shift the class scores to maximize validation Macro-F1 (for two classes this
   moves the decision threshold); the shift is stored in the model and survives ONNX export.
 - `--unfreeze-from 0 --lr-ft-backbone 1e-4`: fine-tune the whole network.
@@ -180,6 +186,41 @@ so the test images differ from the 4-class run.
 `OPTIMIZATION_LOG.md` lists what each of these changed, measured over 5 splits. Its commands were written
 before the package layout; read `python training.py` as `python -m Modules.training` (and likewise for the
 other modules).
+
+## Checking the quality scores by eye
+
+`analyze_failures` gives every image a brightness and a sharpness score, over the whole image and over the
+leaf pixels only (`leaf_*`). To see what a score really measures, look at its extremes:
+
+```bash
+python -m Modules.quality_grid --data data/rose_binary_224     # -> model/quality_grid/rose_binary_224/
+```
+
+This writes `scores.csv` and, per score, `<score>_lowest.png` and `<score>_highest.png` with the 20 lowest and
+highest images and their values. On this dataset the whole-image scores mostly follow the size of the leaf
+(correlation 0.94 between brightness and the share of the frame the leaf fills).
+
+## Running the models from Rust
+
+`rust/` holds `rose-infer`, a single executable that runs the exported ONNX files on the CPU with ONNX Runtime
+and repeats the Python preprocessing exactly. It needs a Rust toolchain; the first build downloads ONNX Runtime.
+
+```bash
+cd rust && cargo build --release && cd ..
+
+# classify images (pre-resized, or raw: those are flattened onto black and resized first)
+rust/target/release/rose-infer predict --model model/exp/final_160/p0/model_qat_int8.onnx leaf1.png leaf2.jpg
+
+# same metrics as the Python code, on the test split listed in split.json next to the model
+rust/target/release/rose-infer eval --model model/exp/final_160/p0/model_qat_int8.onnx
+
+# forward-pass latency and memory (1 thread, 10 warm-up and 100 timed runs), optionally file to class
+rust/target/release/rose-infer bench --model model/exp/final_160/p0/model_qat_int8.onnx --image leaf1.png
+```
+
+`cargo test --release` runs its unit tests. It gives the same predictions as Python on every INT8 model checked
+and the same forward-pass time; what it saves is process memory and the Python installation (Addendum 5 of
+`OPTIMIZATION_LOG.md`).
 
 ## Notes
 
